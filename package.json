@@ -1,0 +1,8 @@
+{
+  "name": "support-inbox-triage",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Human-reviewed AI support inbox triage powered by n8n",
+  "scripts": { "start": "node server.mjs", "check:ollama": "node scripts/check-ollama.mjs", "workflow:build": "node n8n/build-workflow.mjs" },
+  "engines": { "node": ">=22" }
+}
