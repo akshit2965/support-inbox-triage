@@ -4,7 +4,7 @@ Support-message classification, help-center retrieval, LLM reply drafting, and h
 
 ## Run with real AI
 
-Requires Node.js 22+ and a running Ollama installation with `llama3.2:latest` downloaded.
+Requires Node.js 22.13+ and a running Ollama installation with `llama3.2:latest` downloaded.
 
 1. Open the Ollama Mac app (or run `ollama serve` if you run it from the terminal).
 2. In this project folder, start the app:
@@ -16,7 +16,13 @@ Requires Node.js 22+ and a running Ollama installation with `llama3.2:latest` do
 3. Open http://127.0.0.1:3000 in your browser. Click **New conversation**, enter a subject and message, and wait for the local model to draft a reply. The first request can take longer while the model loads.
 4. Review the category, priority, knowledge sources, and editable reply. Save the draft or approve it. Approval records a review decision; it does not send email.
 
-The initial six conversations are sample fixtures. Only newly submitted conversations run real inference. Tickets and reviews currently live in server memory and reset when the server restarts. The displayed dashboard usage/resolution statistics are sample figures.
+The development inbox starts with six examples. The counters show actual ticket totals. Use **Move to waiting** for follow-ups, **Return to inbox** to resume review, or **Approve & resolve** to close the conversation. Reopen a resolved ticket to edit it. Regeneration updates the selected ticket. Search, priority filters, sorting and pagination operate within the current mailbox.
+
+## Single-reviewer production setup
+
+Set `NODE_ENV=production` and `INBOX_PASSWORD` (at least 16 characters) in a private `.env` and start with `npm start`. Sign in as `reviewer`. The first production start creates an empty SQLite inbox at `var/inbox.sqlite`; development uses `var/demo.sqlite`. Keep this directory on a persistent local disk, and use SQLite's backup command or stop the server before copying the database and its journal files. Set `TICKET_DB` to override the database path.
+
+The server binds to loopback. For remote access, put an HTTPS reverse proxy in front of it, set `INBOX_HOSTNAME` to the external hostname, and preserve the request Host header. These credentials grant full reviewer access. Multiple reviewer accounts, email delivery and per-user audit trails are outside this local workflow.
 
 Optional settings: copy `.env.example` to `.env`. The server loads `.env` at startup; existing shell environment variables take precedence. `OLLAMA_MODEL` selects an installed model and `OLLAMA_BASE_URL` selects the local service. No model is downloaded automatically.
 
@@ -35,7 +41,7 @@ Changes to the knowledge base, retrieval function, prompt, or schema can be incl
 
 ## Open the HTML directly
 
-Double-click `public/index.html` for a browser-only demo with sample data and keyword rules. Real Ollama inference and n8n orchestration require the Node server. Browser-only edits reset when the page reloads.
+Double-click `public/index.html` for a browser-only demo with sample data and keyword rules. Real Ollama inference and n8n orchestration require the Node server. Demo edits are saved in this browser’s local storage for this file.
 
 ## Local checks
 
@@ -47,7 +53,7 @@ This uses a temporary server and your local Ollama model with fictional input. I
 
 ## Code map
 
-- `server.mjs` — loopback-only HTTP server, input validation, in-memory ticket storage, and n8n routing
+- `server.mjs` — loopback-only HTTP server, input validation, SQLite ticket storage, and n8n routing
 - `triage.mjs` — lexical article retrieval, Ollama request, JSON schema, and response validation
 - `public/` — inbox UI and browser-only demo data
 - `data/knowledge-base.json` — five fictional help-center articles
@@ -57,7 +63,7 @@ This uses a temporary server and your local Ollama model with fictional input. I
 
 ## Practical limits
 
-Retrieval is lexical, not embeddings or vector search. Confidence is a model estimate, not a calibrated accuracy score. Sample help-center links use the fictional `acme.test` domain. Small local models can misunderstand requests or draft unsupported claims, so every reply requires human review. The app is intended for local portfolio development; authentication, persistent storage, evaluation datasets, and email delivery remain future work.
+Retrieval is lexical, not embeddings or vector search. Confidence is a model estimate, not a calibrated accuracy score. Sample help-center links use the fictional `acme.test` domain. Small local models can misunderstand requests or draft unsupported claims, so every reply requires human review. The app is intended for local portfolio development; it uses a single reviewer login in production mode.
 
 Ollama API reference: https://docs.ollama.com/api/chat
 Structured output reference: https://docs.ollama.com/capabilities/structured-outputs

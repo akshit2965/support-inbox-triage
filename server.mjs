@@ -2,66 +2,149 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { triageWithOllama, normalize, knowledge, retrieve } from './triage.mjs';
+import { openStore } from './ticket-store.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
-const envFile = path.join(root,'.env');
-if(fs.existsSync(envFile)) process.loadEnvFile(envFile);
-const port = Number(process.env.PORT || 3000);
-const types = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml' };
-const tickets = [
-  { id:'T-2048', name:'Maya Chen', email:'maya.chen@example.com', subject:'I can’t get into my account', message:'I have tried resetting my password twice but the email never arrives. I need to access my order today. Can you help?', received:'2 min ago', status:'needs-review', sentiment:'Frustrated', category:'Account access', priority:'High', confidence:0.94, reply:'Hi Maya,\n\nI’m sorry the reset email hasn’t arrived. Please check your spam folder and make sure you’re entering the email address linked to your account. Password reset links expire after 30 minutes, so request a fresh one from the sign-in page.\n\nIf it still doesn’t arrive, reply here and we’ll help you regain access so you can check your order.', sources:['KB-101'] },
-  { id:'T-2047', name:'Jordan Lee', email:'jordan.lee@example.com', subject:'Where is my order?', message:'My order #A-48291 shipped yesterday but tracking still says label created. Is it lost?', received:'18 min ago', status:'needs-review', sentiment:'Concerned', category:'Shipping', priority:'Normal', confidence:0.87, reply:'Hi Jordan,\n\nThanks for reaching out. Tracking can take up to 24 hours to update after dispatch. Please check Orders in your account for the latest status. If it has not updated after 24 hours, reply with your order number and we’ll investigate.', sources:['KB-102'] },
-  { id:'T-2046', name:'Priya Nair', email:'priya.nair@example.com', subject:'Refund hasn’t shown up', message:'My return was delivered last week and I still haven’t received my money back. This is really disappointing.', received:'42 min ago', status:'needs-review', sentiment:'Upset', category:'Refund', priority:'High', confidence:0.91, reply:'Hi Priya,\n\nI’m sorry for the wait. Refunds are issued after a returned item is received and inspected, and banks may take 5 to 10 business days to post them. Could you share your order number so we can check the return status?', sources:['KB-103'] },
-  { id:'T-2045', name:'Alex Morgan', email:'alex.morgan@example.com', subject:'Update the card on my account', message:'My old card expired. Where can I add my new payment method?', received:'1 hr ago', status:'approved', sentiment:'Neutral', category:'Billing', priority:'Low', confidence:0.98, reply:'Hi Alex,\n\nYou can update your payment method under Settings → Billing. The new card will apply to future charges. Please don’t send full card details by email.', sources:['KB-104'] },
-  { id:'T-2044', name:'Sam Rivera', email:'sam.rivera@example.com', subject:'Please cancel my plan', message:'I want to cancel my subscription before it renews next week. I can’t find the option.', received:'2 hr ago', status:'needs-review', sentiment:'Neutral', category:'Subscription', priority:'Normal', confidence:0.96, reply:'Hi Sam,\n\nYou can cancel from Settings → Plan → Cancel plan. Your access stays active until the end of your current billing period. If you can’t access your account, reply with your account email and we can help.', sources:['KB-105'] },
-  { id:'T-2043', name:'Taylor Brooks', email:'taylor.brooks@example.com', subject:'Charged twice this month', message:'I see two charges on my statement for the same subscription. Please fix this as soon as possible.', received:'3 hr ago', status:'escalated', sentiment:'Angry', category:'Billing dispute', priority:'Urgent', confidence:0.89, reply:'Hi Taylor,\n\nI’m sorry about the duplicate charge. I’ve flagged this for our billing team to investigate. For your security, please don’t send full card details. If you can share the invoice IDs shown in your account, we’ll look into it right away.', sources:['KB-104'] }
-];
+if (fs.existsSync(path.join(root, '.env'))) process.loadEnvFile(path.join(root, '.env'));
+const production = process.env.NODE_ENV === 'production';
+const password = process.env.INBOX_PASSWORD;
+if (production && (!password || password.length < 16)) throw new Error('Set INBOX_PASSWORD to at least 16 characters for production.');
+const hash = value => createHash('sha256').update(value).digest();
+const credential = password && hash('Basic ' + Buffer.from('reviewer:' + password).toString('base64'));
+const filename = process.env.TICKET_DB || path.join(root, 'var', production ? 'inbox.sqlite' : 'demo.sqlite');
+const store = openStore(filename, !production);
+const types = {'.html':'text/html', '.css':'text/css', '.js':'text/javascript'};
+const error = (status, message) => Object.assign(new Error(message), {status});
+const allowedHosts = new Set(['localhost','127.0.0.1',process.env.INBOX_HOSTNAME].filter(Boolean));
+const statuses = ['needs-review', 'waiting', 'approved', 'escalated'];
 
-function send(res, code, data, headers={}) { res.writeHead(code, {'content-type':'application/json; charset=utf-8', ...headers}); res.end(JSON.stringify(data)); }
-async function body(req) {
-  let s='';
-  for await (const chunk of req) { s+=chunk; if(Buffer.byteLength(s)>32768) throw Object.assign(new Error('Message too large'),{status:413}); }
-  try { return s ? JSON.parse(s) : {}; } catch { throw Object.assign(new Error('Invalid JSON body'),{status:400}); }
+function send(res, status, value, type = 'application/json') {
+  res.writeHead(status, {'Content-Type': type + '; charset=utf-8'});
+  res.end(type === 'application/json' ? JSON.stringify(value) : value);
 }
-const server = http.createServer(async (req,res) => {
+
+async function readBody(req) {
+  const buffers = [];
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > 65536) throw error(413, 'Message too large.');
+    buffers.push(chunk);
+  }
   try {
-  const url = new URL(req.url, 'http://localhost');
-  if (url.pathname === '/api/tickets' && req.method === 'GET') return send(res,200,tickets);
-  if (url.pathname.startsWith('/api/tickets/') && req.method === 'PATCH') {
-    const id=url.pathname.split('/').pop(), ticket=tickets.find(t=>t.id===id); if(!ticket) return send(res,404,{error:'Ticket not found'});
-    const changes=await body(req);
-    if(typeof changes.reply==='string') ticket.reply=changes.reply.slice(0,12000);
-    if(['needs-review','approved','escalated'].includes(changes.status)) ticket.status=changes.status;
-    return send(res,200,ticket);
-  }
-  if (url.pathname === '/api/triage' && req.method === 'POST') {
-    const raw=await body(req);
-    if(!raw || typeof raw !== 'object' || Array.isArray(raw) || typeof raw.message!=='string' || !raw.message.trim() ||
-       typeof raw.subject!=='string' || !raw.subject.trim() || raw.message.length>10000 || raw.subject.length>300 ||
-       (raw.name!==undefined && (typeof raw.name!=='string' || raw.name.length>100))) {
-      return send(res,400,{error:'Provide a subject (1–300 characters), a message (1–10,000 characters), and an optional name (up to 100 characters).'});
+    const value = JSON.parse(Buffer.concat(buffers).toString());
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+  } catch {}
+  throw error(400, 'Expected a JSON object.');
+}
+
+function customerInput(raw) {
+  const fields = {};
+  for (const [key, max] of Object.entries({name:100, subject:300, message:10000})) {
+    const value = raw[key] ?? (key === 'name' ? 'Customer' : '');
+    if (typeof value !== 'string' || value.length > max || (key !== 'name' && !value.trim())) {
+      throw error(400, 'Check the customer name, subject and message.');
     }
-    const input={name:raw.name?.trim()||'Customer',subject:raw.subject.trim(),message:raw.message.trim()};
-    let result;
-    if (process.env.N8N_WEBHOOK_URL) {
-      const response=await fetch(process.env.N8N_WEBHOOK_URL,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(200000)});
-      if(!response.ok) throw new Error(`n8n returned HTTP ${response.status}`);
-      const data=await response.json();
-      result={...normalize({...data,sourceIds:(data.sources||[]).map(source=>source.id)},retrieve(input,knowledge)),mode:'n8n-ollama'};
-    } else {
-      result=await triageWithOllama(input);
-    }
-    const ticket={...input,...result,id:`T-${randomUUID().slice(0,8)}`,email:'',received:'Just now'};
-    tickets.unshift(ticket);
-    return send(res,200,{...result,ticket});
+    fields[key] = value.trim() || 'Customer';
   }
-  if (url.pathname.startsWith('/api/')) return send(res,404,{error:'Not found'});
-  const requested=url.pathname==='/'?'index.html':decodeURIComponent(url.pathname.slice(1));
-  const file=path.resolve(root,'public',requested);
-  if(!file.startsWith(path.resolve(root,'public')+path.sep)) return send(res,403,{error:'Forbidden'});
-  fs.readFile(file,(error,content)=>{if(error){res.writeHead(404);return res.end('Not found');}res.writeHead(200,{'content-type':types[path.extname(file)]||'application/octet-stream'});res.end(content);});
-  } catch(error) { send(res,error.status||502,{error:error.message||'Could not process request'}); }
+  return fields;
+}
+
+let activeDrafts = 0;
+async function draft(input) {
+  if (activeDrafts >= 3) throw error(429, 'The model is busy. Try again shortly.');
+  activeDrafts++;
+  try {
+    if (!process.env.N8N_WEBHOOK_URL) return await triageWithOllama(input);
+    const response = await fetch(process.env.N8N_WEBHOOK_URL, {
+      method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(input),
+      signal:AbortSignal.timeout(200000)
+    });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    return {...normalize({...data, sourceIds:data.sources.map(s => s.id)}, retrieve(input,knowledge)), mode:'n8n-ollama'};
+  } catch {
+    throw error(502, 'Drafting failed. Check the configured Ollama or n8n service and try again.');
+  } finally { activeDrafts--; }
+}
+
+function validateEdit(ticket, edits) {
+  const status = edits.status ?? ticket.status;
+  if (!statuses.includes(status)) throw error(400, 'Unknown ticket status.');
+  if (ticket.status === 'approved' && (status !== 'needs-review' || 'reply' in edits)) {
+    throw error(409, 'Reopen the resolved conversation before editing.');
+  }
+  if ('reply' in edits && (typeof edits.reply !== 'string' || edits.reply.length > 12000)) {
+    throw error(400, 'The reply must be at most 12,000 characters.');
+  }
+  const reply = edits.reply ?? ticket.reply;
+  if (status === 'approved' && !reply.trim()) throw error(400, 'Write a reply before approving.');
+  return {...ticket, status, reply};
+}
+
+const server = http.createServer(async (req,res) => {
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('X-Frame-Options','DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'");
+  try {
+    const host = (req.headers.host || '').toLowerCase().split(':')[0];
+    if (!allowedHosts.has(host)) throw error(403,'Unknown host.');
+    if (credential && !timingSafeEqual(credential, hash(req.headers.authorization || ''))) {
+      res.setHeader('WWW-Authenticate','Basic realm="Relay inbox", charset="UTF-8"');
+      return send(res,401,{error:'Reviewer sign-in required.'});
+    }
+    if (!['GET','HEAD'].includes(req.method)) {
+      if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host) throw error(403,'Origin denied.');
+      if (req.headers['sec-fetch-site'] === 'cross-site') throw error(403,'Origin denied.');
+      if (req.headers['content-type']?.split(';')[0] !== 'application/json') throw error(415,'Expected application/json.');
+    }
+    const {pathname} = new URL(req.url, 'http://localhost');
+    if (req.method === 'GET' && pathname === '/api/tickets') return send(res,200,store.list());
+    if (pathname === '/api/triage' && req.method === 'POST') {
+      const raw = await readBody(req);
+      const input = customerInput(raw);
+      const key = raw.requestId ?? randomUUID();
+      if (typeof key !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(key)) throw error(400,'Invalid request ID.');
+      let ticket = store.byRequest(key);
+      if (!ticket) {
+        const result = await draft(input);
+        ticket = store.insert({...input,...result,id:'T-'+randomUUID(),createdAt:new Date().toISOString(),email:''},key);
+      }
+      if (Object.keys(input).some(k => ticket[k] !== input[k])) throw error(409,'Request already used.');
+      return send(res,200,{...ticket,ticket});
+    }
+    const match = pathname.match(/^\/api\/tickets\/([\w-]+)(\/regenerate)?$/);
+    if (match && ((match[2] && req.method === 'POST') || (!match[2] && req.method === 'PATCH'))) {
+      const edits = await readBody(req);
+      const ticket = store.get(match[1]);
+      if (!ticket) throw error(404,'Conversation not found.');
+      if (edits.version !== undefined && edits.version !== ticket.version) throw error(409,'This ticket changed. Reload it before saving.');
+      let next;
+      if (match[2]) {
+        if (ticket.status === 'approved') throw error(409,'Reopen the conversation before drafting.');
+        next = {...ticket,...await draft(customerInput(ticket)),status:ticket.status};
+      } else {
+        next = validateEdit(ticket, edits);
+      }
+      return send(res,200,store.update(next,ticket.version));
+    }
+    if (['GET','HEAD'].includes(req.method)) {
+      const article = knowledge.find(item => pathname === '/knowledge/'+item.id);
+      if (article) return send(res,200,article.title+'\n\n'+article.text,'text/plain');
+      const name = pathname === '/' ? 'index.html' : pathname.slice(1);
+      const mime = types[path.extname(name)];
+      if (mime && /^[\w.-]+$/.test(name)) {
+        try { return send(res,200,await fs.promises.readFile(path.join(root,'public',name)),mime); }
+        catch (cause) { if (cause.code !== 'ENOENT') throw cause; }
+      }
+    }
+    throw error(404,'Not found.');
+  } catch (cause) {
+    if (!cause.status) console.error('Request failed:',cause.code || cause.name);
+    send(res,cause.status || 500,{error:cause.status ? cause.message : 'Could not complete the request.'});
+  }
 });
-server.listen(port,'127.0.0.1',()=>console.log(`Support Inbox running at http://127.0.0.1:${server.address().port}`));
+server.listen(Number(process.env.PORT || 3000),'127.0.0.1',()=>console.log('Support Inbox running at http://127.0.0.1:'+server.address().port));

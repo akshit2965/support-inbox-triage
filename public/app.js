@@ -1,18 +1,322 @@
-const colors=[['#e8efe8','#4a7054'],['#efe9e2','#98755d'],['#e9e6f1','#756b91'],['#f2e9e5','#9f6d5d'],['#e4edf0','#5a7f89'],['#f1eee1','#92824e']];
-let tickets=[], selectedId=null, activeFilter='all';
-const $=s=>document.querySelector(s); const escapeHtml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-$('#dashboard-date').textContent=new Intl.DateTimeFormat('en',{weekday:'long',month:'long',day:'numeric',year:'numeric'}).format(new Date()).toUpperCase();
-document.head.insertAdjacentHTML('beforeend','<link rel="stylesheet" href="polish.css">');
-const fileMode=location.protocol==='file:';
-function avatar(name,i){const [bg,fg]=colors[i%colors.length];return `<div class="customer-avatar" style="background:${bg};color:${fg}">${name.split(' ').map(p=>p[0]).slice(0,2).join('')}</div>`}
-function render(){const visible=tickets.filter(t=>activeFilter==='all'||activeFilter==='urgent'?(activeFilter==='all'||t.priority==='Urgent'||t.priority==='High'):t.status===activeFilter);$('#ticket-list').innerHTML=visible.length?visible.map((t)=>{const i=tickets.indexOf(t);return `<article class="ticket ${selectedId===t.id?'selected':''}" data-id="${t.id}"><div class="ticket-top">${avatar(t.name,i)}<span class="customer-name">${escapeHtml(t.name)}</span><span class="ticket-time">${escapeHtml(t.received)}</span></div><div class="ticket-subject">${escapeHtml(t.subject)}</div><p class="ticket-preview">${escapeHtml(t.message)}</p><div class="ticket-tags"><span class="pill category">${escapeHtml(t.category)}</span><span class="pill priority-${t.priority.toLowerCase()}">${escapeHtml(t.priority)} priority</span>${t.status==='approved'?'<span class="pill">Approved</span>':''}<span class="ai-confidence">AI <em>${Math.round(t.confidence*100)}%</em></span></div></article>`}).join(''):'<div class="empty-list">No conversations in this view.</div>';
-document.querySelectorAll('.ticket').forEach(el=>el.onclick=()=>selectTicket(el.dataset.id));
-const pending=tickets.filter(t=>t.status==='needs-review').length;$('#inbox-count').textContent=pending;$('#pending-count').textContent=`${pending} conversation${pending===1?'':'s'}`;$('#metric-review').innerHTML=`${pending} <small>+2 today</small>`;$('#tab-all').textContent=tickets.length;$('#tab-review').textContent=pending;$('#tab-urgent').textContent=tickets.filter(t=>['Urgent','High'].includes(t.priority)).length;$('#showing-count').textContent=visible.length;}
-function selectTicket(id){selectedId=id;render();const t=tickets.find(x=>x.id===id),i=tickets.indexOf(t);$('#detail-empty').style.display='none';$('#detail-content').style.display='block';$('#detail-column').classList.add('open');const isApproved=t.status==='approved';$('#detail-content').innerHTML=`<div class="detail-header"><div class="detail-eyebrow"><span>CONVERSATION <span class="detail-id">${escapeHtml(t.id)}</span></span><button class="close-detail" id="close-detail">×</button></div><h2 class="detail-title">${escapeHtml(t.subject)}</h2><div class="detail-customer">${avatar(t.name,i)}<span><strong>${escapeHtml(t.name)}</strong> · ${escapeHtml(t.email)}</span></div></div><div class="detail-body"><div class="section-kicker"><span>CUSTOMER MESSAGE</span><span>${escapeHtml(t.received)}</span></div><div class="message-box"><p>${escapeHtml(t.message)}</p></div><div class="ai-panel"><div class="ai-heading"><span class="ai-spark">✳</span> AI ANALYSIS</div><p>${t.sentiment==='Frustrated'||t.sentiment==='Upset'||t.sentiment==='Angry'?'Customer sounds '+escapeHtml(t.sentiment.toLowerCase())+'. ':''}Classified as <b>${escapeHtml(t.category)}</b> with <b>${escapeHtml(t.priority.toLowerCase())} priority</b>.</p><div class="ai-meta"><span class="pill">${escapeHtml(t.category)}</span><span class="pill priority-${t.priority.toLowerCase()}">${escapeHtml(t.priority)}</span><span class="pill confidence-pill">✳ ${Math.round(t.confidence*100)}% model estimate</span></div>${t.sources?.length?`<hr class="divider"><div class="section-kicker"><span>KNOWLEDGE SOURCES</span></div>${t.sources.map(s=>typeof s==='string'?`<a class="source-link" href="https://help.acme.test/${s}" target="_blank">↗ ${escapeHtml(s)} · Help center</a>`:`<a class="source-link" href="${escapeHtml(s.url)}" target="_blank">↗ ${escapeHtml(s.id)} · ${escapeHtml(s.title)}</a>`).join('<br>')}`:''}</div><hr class="divider"><div class="reply-label"><strong>AI DRAFT REPLY</strong><span>${isApproved?'APPROVED':'EDIT BEFORE SENDING'}</span></div><textarea class="reply-box" id="reply-box" ${isApproved?'readonly':''}>${escapeHtml(t.reply)}</textarea><div class="reply-tools"><div><button title="Regenerate" id="regenerate">↻</button><button title="Copy" id="copy-reply">▢</button></div><button class="source-link" id="insert-source">↗ Insert source link</button></div><div class="detail-actions">${isApproved?'<span class="status-stamp">✓ Reply approved</span>':`<button class="approve-button" id="approve">✓ &nbsp;Approve reply</button><button class="edit-button" id="save-draft">Save draft</button>`}</div></div><div class="detail-footer"><span>AI assisted · Review before sending</span><span>${escapeHtml(t.model||t.mode||'Sample ticket')}</span></div>`;
-$('#close-detail').onclick=()=>$('#detail-column').classList.remove('open');if(!isApproved){$('#approve').onclick=()=>updateTicket(id,{reply:$('#reply-box').value,status:'approved'}).then(()=>{showToast('Reply approved and marked resolved');selectTicket(id)}).catch(e=>showToast(e.message));$('#save-draft').onclick=()=>updateTicket(id,{reply:$('#reply-box').value}).then(()=>showToast('Draft saved')).catch(e=>showToast(e.message));}$('#copy-reply').onclick=()=>navigator.clipboard?.writeText($('#reply-box').value).then(()=>showToast('Reply copied to clipboard'));$('#regenerate').onclick=()=>showToast('Use New conversation to generate an Ollama draft');$('#insert-source').onclick=()=>{const src=t.sources?.[0];if(!src)return showToast('No knowledge source attached');const link=typeof src==='string'?`\n\nHelp article: https://help.acme.test/${src}`:`\n\nHelp article: ${src.url}`;const box=$('#reply-box');box.value+=link;box.focus()};}
-async function updateTicket(id,changes){let updated;if(fileMode){updated={...tickets.find(t=>t.id===id),...changes}}else{const res=await fetch(`/api/tickets/${id}`,{method:'PATCH',headers:{'content-type':'application/json'},body:JSON.stringify(changes)});updated=await res.json();if(!res.ok)throw new Error(updated.error||'Could not save ticket')}tickets=tickets.map(t=>t.id===id?updated:t);render();return updated}
-let toastTimer;function showToast(msg){$('#toast').textContent=msg;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),2400)}
-document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));b.classList.add('active');activeFilter=b.dataset.filter;render()});
-async function localTriage({name,subject,message}){const text=`${subject} ${message}`.toLowerCase();const rules=[['Shipping',['order','ship','tracking','delivery']],['Refund',['refund','return','money back']],['Billing',['charge','card','payment','invoice']],['Subscription',['cancel','plan','subscription']],['Account access',['password','login','sign in','account']]];const ranked=rules.map(([category,words])=>({category,score:words.filter(word=>text.includes(word)).length})).sort((a,b)=>b.score-a.score);const category=ranked[0]?.score?ranked[0].category:'General';const match=(window.DEMO_KNOWLEDGE||[]).find(doc=>rules.find(([label,words])=>label===category)?.[1].some(word=>doc.text.toLowerCase().includes(word)));return{category,priority:/urgent|asap|angry|disappoint|twice|charged/i.test(text)?'High':'Normal',sentiment:/angry|disappoint|frustrat/i.test(text)?'Frustrated':'Neutral',confidence:.78,reply:`Hi ${name||'there'},\n\nThanks for reaching out. ${match?.text||'A member of our support team will review your message and get back to you shortly.'}\n\nPlease reply if you have any other questions.`,sources:match?[{id:match.id,title:match.title,url:match.url}]:[],status:'needs-review',mode:'local-demo'}}
-$('#new-ticket').onclick=async()=>{const subject=prompt('What is the customer asking?');if(!subject)return;const message=prompt('Paste the customer message');if(!message)return;const name=prompt('Customer name','New customer')||'New customer';const button=$('#new-ticket');button.disabled=true;button.textContent='Drafting…';try{const result=fileMode?await localTriage({name,subject,message}):await fetch('/api/triage',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,subject,message})}).then(r=>r.json());if(result.error)throw Error(result.error);const ticket=result.ticket||{id:`T-${Math.floor(2050+Math.random()*900)}`,name,email:'new.customer@example.com',subject,message,received:'Just now',status:'needs-review',sentiment:result.sentiment||'Neutral',category:result.category||'General',priority:result.priority||'Normal',confidence:result.confidence||0.8,reply:result.reply||'Thanks for reaching out. Our support team will follow up shortly.',sources:result.sources||[],mode:result.mode,model:result.model};tickets.unshift(ticket);render();selectTicket(ticket.id);showToast(fileMode?'Triaged in browser demo':result.mode==='ollama'?`Drafted locally with ${result.model}`:result.mode==='local-demo'?'Triaged with local demo rules':'Drafted by n8n + Ollama')}catch(e){showToast(e.message)}finally{button.disabled=false;button.innerHTML='<span>＋</span> New conversation'}};
-if(fileMode){tickets=window.DEMO_TICKETS;render();selectTicket(tickets[0].id)}else fetch('/api/tickets').then(r=>r.json()).then(data=>{tickets=data;render();selectTicket(tickets[0].id)}).catch(()=>showToast('Could not load inbox'));
+'use strict';
+
+const element = id => document.getElementById(id);
+const demo = location.protocol === 'file:';
+const storageKey = 'relay.inbox.v1';
+const pageSize = 5;
+const ranks = ['Urgent', 'High', 'Normal', 'Low'];
+const mailboxNames = {inbox:'Inbox', waiting:'Waiting', resolved:'Resolved', urgent:'Urgent', review:'Needs review', all:'All conversations'};
+const statusNames = {'needs-review':'Needs review', escalated:'Escalated', waiting:'Waiting', approved:'Resolved'};
+let tickets = [];
+let mailbox = 'inbox';
+let page = 1;
+let selected = null;
+let composing = false;
+let toastTimer;
+let requestKey;
+let previousInput;
+const busy = new Set();
+const edits = new Map();
+
+function notice(text) {
+  const toast = element('toast');
+  toast.textContent = text;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 5000);
+}
+
+function node(tag, text, className) {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  if (className) item.className = className;
+  return item;
+}
+
+async function api(path, method = 'GET', value) {
+  const response = await fetch(path, {
+    method,
+    headers: value ? {'Content-Type':'application/json'} : {},
+    body: value && JSON.stringify(value)
+  });
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(new Error(result.error || 'Request failed.'), {status:response.status});
+  return result;
+}
+
+function seedDemo() {
+  return window.DEMO_TICKETS.map(t => {
+    const minutes = parseInt(t.received) * (t.received.includes('hr') ? 60 : 1);
+    return {...t, version:1, createdAt:new Date(Date.now() - minutes * 60000).toISOString()};
+  });
+}
+
+function readDemo() {
+  const saved = localStorage.getItem(storageKey);
+  return saved ? JSON.parse(saved) : seedDemo();
+}
+
+async function load() {
+  tickets = demo ? readDemo() : await api('/api/tickets');
+  if (!Array.isArray(tickets)) throw new Error('Could not read conversations.');
+}
+
+function matches(t, view) {
+  switch (view) {
+    case 'all': return true;
+    case 'waiting': return t.status === 'waiting';
+    case 'resolved': return t.status === 'approved';
+    case 'urgent': return t.priority === 'Urgent' && t.status !== 'approved';
+    case 'review': return t.status === 'needs-review';
+    default: return ['needs-review','escalated'].includes(t.status);
+  }
+}
+
+function compare(a,b) {
+  const byDate = Date.parse(b.createdAt) - Date.parse(a.createdAt);
+  switch (element('sort').value) {
+    case 'priority': return ranks.indexOf(a.priority) - ranks.indexOf(b.priority) || byDate;
+    case 'old': return -byDate;
+    default: return byDate;
+  }
+}
+
+function ticketButton(ticket) {
+  const button = node('button','','ticket');
+  button.classList.toggle('selected',ticket.id === selected);
+  button.setAttribute('aria-pressed',String(ticket.id === selected));
+  const heading = node('span','','ticket-top');
+  heading.append(node('span',ticket.name,'customer-name'),node('time',new Date(ticket.createdAt).toLocaleString(),'ticket-time'));
+  const tags = node('span','','ticket-tags');
+  tags.append(node('span',ticket.category,'pill category'),node('span',ticket.priority,'pill priority-'+ticket.priority.toLowerCase()),node('span',statusNames[ticket.status],'pill'));
+  button.append(heading,node('strong',ticket.subject,'ticket-subject'),node('span',ticket.message,'ticket-preview'),tags);
+  button.onclick = () => { selected = ticket.id; render(); };
+  return button;
+}
+
+function render() {
+  const count = view => tickets.filter(t => matches(t,view)).length;
+  for (const button of element('mailboxes').children) {
+    const view = button.dataset.view;
+    button.lastChild.textContent = count(view);
+    button.classList.toggle('active',view === mailbox);
+    button.setAttribute('aria-current',view === mailbox ? 'page' : 'false');
+  }
+  element('view-title').textContent = element('crumb').textContent = mailboxNames[mailbox];
+  for (const view of ['review','waiting','resolved']) element(view+'-total').textContent = count(view);
+  const query = element('search').value.trim().toLowerCase();
+  const priority = element('priority').value;
+  const filtered = tickets.filter(t => matches(t,mailbox) && (!priority || t.priority === priority) &&
+    [t.subject,t.message,t.name,t.email,t.id,t.category].join(' ').toLowerCase().includes(query)).sort(compare);
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  page = Math.max(1, Math.min(page, pages));
+  const offset = (page-1)*pageSize;
+  const visible = filtered.slice(offset,offset+pageSize);
+  if (!visible.some(t => t.id === selected)) selected = null;
+  const list = element('ticket-list');
+  list.replaceChildren(...visible.map(ticketButton));
+  if (!visible.length) list.append(node('p','No matching conversations.','empty-list'));
+  element('range').textContent = filtered.length ? (offset+1)+'–'+(offset+visible.length)+' of '+filtered.length : '0 conversations';
+  element('page').textContent = page+' / '+pages;
+  element('previous').disabled = page === 1;
+  element('next').disabled = page === pages;
+  drawDetails();
+}
+
+function articles(ticket) {
+  return (ticket.sources || []).map(source => {
+    const id = typeof source === 'string' ? source : source.id;
+    return window.DEMO_KNOWLEDGE.find(doc => doc.id === id) || (typeof source === 'object' ? source : null);
+  }).filter(Boolean);
+}
+
+function info(title, text) {
+  element('info-title').textContent = title;
+  element('info-body').textContent = text;
+  element('information').showModal();
+}
+
+function drawDetails() {
+  const t = tickets.find(item => item.id === selected);
+  element('detail-content').hidden = !t;
+  element('detail-empty').hidden = !!t;
+  element('detail-column').classList.toggle('open',!!t);
+  if (!t) return;
+  const locked = t.status === 'approved';
+  const pending = busy.has(t.id);
+  element('ticket-id').textContent = t.id;
+  element('ticket-subject').textContent = t.subject;
+  element('sender').textContent = [t.name,t.email].filter(Boolean).join(' · ');
+  element('message').textContent = t.message;
+  element('analysis-title').textContent = t.mode === 'local-demo' ? 'Demo analysis' : 'Triage';
+  element('summary').textContent = t.summary || t.sentiment;
+  element('tags').replaceChildren(...[t.category,t.priority+' priority',statusNames[t.status]].map(label => node('span',label,'pill')));
+  const sources = articles(t);
+  element('sources').replaceChildren(...sources.map(doc => {
+    const link = node('button',doc.id+' · '+doc.title,'source-link');
+    link.onclick = () => info(doc.title,doc.text || doc.id);
+    return link;
+  }));
+  element('reply').value = edits.get(t.id)?.reply ?? t.reply;
+  element('reply').readOnly = locked || pending;
+  element('draft-state').textContent = pending ? 'Working…' : locked ? 'Approved' : edits.has(t.id) ? 'Unsaved changes' : 'Ready for review';
+  for (const id of ['save','approve','regenerate','insert-source']) {
+    element(id).hidden = locked;
+    element(id).disabled = pending;
+  }
+  element('insert-source').disabled = pending || !sources.length;
+  element('move').disabled = pending;
+  element('move').textContent = locked ? 'Reopen' : t.status === 'waiting' ? 'Return to inbox' : 'Move to waiting';
+}
+
+function demoDraft(input) {
+  const keywords = [['Account access',/password|sign.in|login/],['Shipping',/ship|tracking|parcel/],['Refund',/refund|return/],['Billing',/bill|charg|invoice|card/],['Subscription',/subscription|cancel|renew/]];
+  const text = input.subject+' '+input.message;
+  const index = keywords.findIndex(([,re]) => re.test(text.toLowerCase()));
+  const doc = window.DEMO_KNOWLEDGE[index];
+  return {category:keywords[index]?.[0] || 'General', priority:/urgent|asap|fraud/i.test(text) ? 'Urgent' : 'Normal',
+    sentiment:'Neutral', confidence:0, sources:doc ? [doc.id] : [], mode:'local-demo',
+    reply:'Hi '+input.name+',\n\n'+(doc?.text || 'Thanks for reaching out. A support reviewer will follow up.')};
+}
+
+function saveDemo(ticket, expected) {
+  const current = readDemo();
+  const existing = current.find(t => t.id === ticket.id);
+  if (existing?.version !== expected) throw Object.assign(new Error('This ticket changed. Review the latest version.'),{status:409});
+  const updated = {...ticket,version:(expected || 0)+1};
+  localStorage.setItem(storageKey,JSON.stringify([updated,...current.filter(t => t.id !== ticket.id)]));
+  return updated;
+}
+
+function resetView(view) {
+  mailbox = view;
+  page = 1;
+  selected = null;
+  element('search').value = '';
+  element('priority').value = '';
+}
+
+async function create(event) {
+  event.preventDefault();
+  if (composing) return;
+  const form = element('compose-form');
+  const fields = new FormData(form);
+  const input = Object.fromEntries([...fields].map(([key,value]) => [key,value.trim()]));
+  input.name ||= 'Customer';
+  if (!input.subject || !input.message) { element('compose-status').textContent = 'Enter a subject and message.'; return; }
+  if (JSON.stringify(input) !== previousInput) requestKey = crypto.randomUUID();
+  previousInput = JSON.stringify(input);
+  composing = true;
+  const controls = [...form.querySelectorAll('button,input,textarea')];
+  controls.forEach(control => control.disabled = true);
+  element('compose-status').textContent = 'Preparing draft…';
+  try {
+    const next = demo ? saveDemo({...input,...demoDraft(input),status:'needs-review',id:'T-'+requestKey,createdAt:new Date().toISOString()},undefined) :
+      (await api('/api/triage','POST',{...input,requestId:requestKey})).ticket;
+    tickets = [next,...tickets.filter(t => t.id !== next.id)];
+    resetView('inbox');
+    element('sort').value = 'new';
+    selected = next.id;
+    previousInput = null;
+    form.reset();
+    element('compose').close();
+    render();
+    notice('Conversation created.');
+  } catch (err) { element('compose-status').textContent = err.message; }
+  finally {
+    composing = false;
+    controls.forEach(control => control.disabled = false);
+  }
+}
+
+async function change(action) {
+  const t = tickets.find(item => item.id === selected);
+  if (!t || busy.has(t.id)) return;
+  const reply = element('reply').value;
+  const version = edits.get(t.id)?.version ?? t.version;
+  if (action === 'approve' && !reply.trim()) { notice('Write a reply before approving.'); return; }
+  if (action === 'regenerate' && edits.has(t.id) && !confirm('Replace your unsaved draft?')) return;
+  const editsToSave = {reply};
+  if (action === 'approve') editsToSave.status = 'approved';
+  if (action === 'move') {
+    editsToSave.status = ['approved','waiting'].includes(t.status) ? 'needs-review' : 'waiting';
+    if (t.status === 'approved') delete editsToSave.reply;
+  }
+  busy.add(t.id);
+  drawDetails();
+  try {
+    let updated;
+    if (action === 'regenerate') updated = demo ? saveDemo({...t,...demoDraft(t)},version) :
+      await api('/api/tickets/'+t.id+'/regenerate','POST',{version});
+    else updated = demo ? saveDemo({...t,...editsToSave},version) :
+      await api('/api/tickets/'+t.id,'PATCH',{...editsToSave,version});
+    tickets = tickets.map(item => item.id === t.id ? updated : item);
+    edits.delete(t.id);
+    notice(({approve:'Reply approved and resolved.', save:'Draft saved.', regenerate:'New draft saved.', move:statusNames[updated.status]+'.'})[action]);
+  } catch (err) {
+    if (err.status === 409) {
+      try {
+        await load();
+        const edit = edits.get(t.id);
+        if (edit) info('Your unsaved draft', 'Another change was saved first. Copy your text before closing to review the latest version.\n\n'+edit.reply);
+        edits.delete(t.id);
+      } catch (reloadError) { notice(reloadError.message); return; }
+    }
+    notice(err.message);
+  } finally { busy.delete(t.id); render(); }
+}
+
+for (const [view,title] of Object.entries(mailboxNames)) {
+  const button = node('button',title,'nav-item');
+  button.dataset.view = view;
+  button.append(node('span','','nav-count'));
+  button.onclick = () => { resetView(view); render(); };
+  element('mailboxes').append(button);
+}
+element('dashboard-date').textContent = new Date().toLocaleDateString(undefined,{dateStyle:'full'});
+element('search').oninput = element('sort').onchange = element('priority').onchange = () => { page = 1; render(); };
+element('previous').onclick = () => { page--; render(); };
+element('next').onclick = () => { page++; render(); };
+element('help').onclick = () => info('Inbox help','New conversation creates a draft for review. Move a conversation to Waiting while you need a response. Approve & resolve records your decision. Reopen it from Resolved to edit again.');
+element('new-ticket').onclick = () => { element('compose-status').textContent = ''; element('compose').showModal(); };
+element('cancel').onclick = () => element('compose').close();
+element('compose').oncancel = event => { if (composing) event.preventDefault(); };
+element('compose-form').onsubmit = create;
+element('close-detail').onclick = () => { selected = null; render(); };
+for (const id of ['save','approve','move','regenerate']) element(id).onclick = () => change(id);
+element('reply').oninput = () => {
+  const ticket = tickets.find(t => t.id === selected);
+  if (element('reply').value === ticket.reply) edits.delete(selected);
+  else edits.set(selected,{reply:element('reply').value,version:ticket.version});
+  element('draft-state').textContent = edits.has(selected) ? 'Unsaved changes' : 'Ready for review';
+};
+element('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(element('reply').value); notice('Reply copied.'); }
+  catch { element('reply').select(); notice('Reply selected. Use your keyboard to copy.'); }
+};
+element('insert-source').onclick = () => {
+  const doc = articles(tickets.find(t => t.id === selected))[0];
+  if (!doc) return;
+  const citation = demo ? doc.title+' ('+doc.id+')' : doc.title+' — '+location.origin+'/knowledge/'+doc.id;
+  const box = element('reply');
+  if (box.value.includes(citation)) { notice('Source already included.'); return; }
+  if (box.value.length+citation.length+2 > box.maxLength) { notice('Draft is too long to insert the source.'); return; }
+  box.value += '\n\n'+citation;
+  box.oninput();
+  box.focus();
+};
+window.addEventListener('beforeunload', event => {
+  if (edits.size || composing) { event.preventDefault(); event.returnValue = ''; }
+});
+async function start() {
+  try {
+    await load();
+    if (!matchMedia('(max-width:850px)').matches) selected = tickets.filter(t => matches(t,'inbox')).sort(compare)[0]?.id;
+    render();
+  } catch (err) {
+    const retry = node('button','Retry loading inbox','edit-button');
+    retry.onclick = start;
+    element('ticket-list').replaceChildren(node('p',err.message),retry);
+  }
+}
+start();

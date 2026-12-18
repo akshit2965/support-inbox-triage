@@ -1,5 +1,69 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Relay — Support Inbox</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet"><link rel="stylesheet" href="styles.css"></head>
-<body><div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">r</div><span>relay<span class="brand-dot">.</span></span></div><div class="workspace"><div class="workspace-icon">A</div><div><strong>Acme Support</strong><small>Workspace</small></div><span class="chevron">⌄</span></div><div class="nav-label">WORKSPACE</div><nav><button class="nav-item active"><span class="nav-icon">▤</span>Inbox <span class="nav-count" id="inbox-count">5</span></button><button class="nav-item"><span class="nav-icon">◷</span>Waiting <span class="nav-count muted">12</span></button><button class="nav-item"><span class="nav-icon">✓</span>Resolved</button></nav><div class="nav-label views-label">VIEWS</div><nav><button class="nav-item"><span class="view-dot red"></span>Urgent</button><button class="nav-item"><span class="view-dot yellow"></span>Needs review</button><button class="nav-item"><span class="view-dot green"></span>AI approved</button></nav><div class="sidebar-bottom"><div class="usage"><div class="usage-head"><span>AI usage</span><span>68%</span></div><div class="usage-track"><i></i></div><small>682 of 1,000 monthly resolutions</small></div><div class="user-profile"><div class="avatar user-avatar">JD</div><div><strong>Jamie Davis</strong><small>Support lead</small></div><span class="more">···</span></div></div></aside>
-<main class="main"><header class="topbar"><div class="crumb">Inbox <span>/</span> <strong>Needs review</strong></div><div class="top-actions"><button class="icon-button" title="Search">⌕</button><button class="icon-button" title="Help">?</button><div class="avatar user-avatar small">JD</div></div></header><section class="inbox-layout"><div class="ticket-column"><div class="inbox-heading"><div><div class="eyebrow" id="dashboard-date"></div><h1>Good morning, Jamie <span>✳</span></h1><p>You have <b id="pending-count">5 conversations</b> waiting for your review.</p></div><button id="new-ticket" class="primary-button"><span>＋</span> New conversation</button></div><div class="metric-row"><div class="metric-card"><div class="metric-label">NEEDS YOUR REVIEW <span class="metric-symbol yellow-text">◉</span></div><div class="metric-value" id="metric-review">5 <small>+2 today</small></div></div><div class="metric-card"><div class="metric-label">AI RESOLVED TODAY <span class="metric-symbol green-text">✳</span></div><div class="metric-value">24 <small class="positive">↑ 18%</small></div></div><div class="metric-card"><div class="metric-label">AVG. FIRST RESPONSE <span class="metric-symbol blue-text">◷</span></div><div class="metric-value">2.4 <small>min</small></div></div></div><div class="list-toolbar"><div class="tabs"><button class="tab active" data-filter="all">All <span id="tab-all">6</span></button><button class="tab" data-filter="needs-review">Needs review <span id="tab-review">5</span></button><button class="tab" data-filter="urgent">Urgent <span id="tab-urgent">2</span></button></div><div class="toolbar-actions"><button class="filter-button">☷ <span>Filter</span></button><button class="sort-button">↕</button></div></div><div id="ticket-list" class="ticket-list"></div><div class="list-footer"><span>Showing <b id="showing-count">6</b> of 28 conversations</span><div><button disabled>←</button><button class="page-current">1</button><button>2</button><button>3</button><span>…</span><button>6</button><button>→</button></div></div></div>
-<section class="detail-column" id="detail-column"><div class="detail-empty" id="detail-empty"><div class="empty-icon">✳</div><strong>Select a conversation</strong><span>Choose a message to review its AI summary and draft reply.</span></div><div id="detail-content"></div></section></section><div class="toast" id="toast"></div></main></div><script src="demo-data.js"></script><script src="app.js"></script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Relay — Support Inbox</title>
+  <link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="polish.css">
+</head>
+<body>
+<div class="app-shell">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">r</div><span>relay.</span></div>
+    <div class="workspace"><div class="workspace-icon">A</div><div><strong>Acme Support</strong><small>Workspace</small></div></div>
+    <nav aria-label="Mailboxes" id="mailboxes"></nav>
+  </aside>
+  <main class="main">
+    <header class="topbar">
+      <div class="crumb">Support / <strong id="crumb">Inbox</strong></div>
+      <div class="top-actions"><input type="search" id="search" placeholder="Search this view" aria-label="Search conversations in this view"><button id="help" class="icon-button" aria-label="Inbox help">?</button></div>
+    </header>
+    <div class="inbox-layout">
+      <section class="ticket-column" aria-label="Conversations">
+        <div class="inbox-heading"><div><div class="eyebrow" id="dashboard-date"></div><h1 id="view-title">Inbox</h1></div>
+          <button class="primary-button" id="new-ticket">＋ New conversation</button></div>
+        <div class="metric-row">
+          <div class="metric-card"><div class="metric-label">NEEDS REVIEW</div><div class="metric-value" id="review-total">—</div></div>
+          <div class="metric-card"><div class="metric-label">WAITING</div><div class="metric-value" id="waiting-total">—</div></div>
+          <div class="metric-card"><div class="metric-label">RESOLVED</div><div class="metric-value" id="resolved-total">—</div></div>
+        </div>
+        <div class="list-toolbar">
+          <label>Priority <select id="priority"><option value="">All</option><option>Urgent</option><option>High</option><option>Normal</option><option>Low</option></select></label>
+          <label>Sort <select id="sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="priority">Highest priority</option></select></label>
+        </div>
+        <div id="ticket-list" class="ticket-list"></div>
+        <div class="list-footer"><span id="range" aria-live="polite"></span><div>
+          <button id="previous" aria-label="Previous page">←</button><span id="page"></span><button id="next" aria-label="Next page">→</button>
+        </div></div>
+      </section>
+      <section class="detail-column" id="detail-column" aria-label="Conversation details">
+        <div id="detail-empty" class="detail-empty"><strong>Select a conversation</strong></div>
+        <div id="detail-content" hidden>
+          <header class="detail-header"><div class="detail-eyebrow"><span id="ticket-id"></span><button id="close-detail" class="close-detail" aria-label="Close conversation">×</button></div>
+            <h2 class="detail-title" id="ticket-subject"></h2><div id="sender"></div></header>
+          <div class="detail-body">
+            <div class="section-kicker">CUSTOMER MESSAGE</div><div class="message-box" id="message"></div>
+            <div class="ai-panel"><div class="ai-heading" id="analysis-title"></div><p id="summary"></p><div class="ai-meta" id="tags"></div><div id="sources"></div></div>
+            <hr class="divider"><label class="reply-label" for="reply"><strong>Draft reply</strong><span id="draft-state"></span></label>
+            <textarea id="reply" class="reply-box" maxlength="12000"></textarea>
+            <div class="reply-tools"><button id="regenerate">Regenerate</button><button id="copy">Copy</button><button id="insert-source">Insert source</button></div>
+            <div class="detail-actions"><button id="approve" class="approve-button">Approve &amp; resolve</button><button id="save" class="edit-button">Save draft</button>
+              <button id="move" class="edit-button"></button></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+<dialog id="compose" aria-labelledby="compose-title">
+  <form id="compose-form"><h2 id="compose-title">New conversation</h2>
+    <label>Customer name <input name="name" maxlength="100" autocomplete="off" placeholder="Optional"></label>
+    <label>Subject <input name="subject" maxlength="300" required></label>
+    <label>Customer message <textarea name="message" rows="5" maxlength="10000" required></textarea></label>
+    <p id="compose-status" role="status"></p>
+    <div class="detail-actions"><button class="primary-button" id="create">Create draft</button><button type="button" class="edit-button" id="cancel">Cancel</button></div>
+  </form>
+</dialog>
+<dialog id="information" aria-labelledby="info-title"><h2 id="info-title"></h2><p id="info-body"></p><form method="dialog"><button class="edit-button">Close</button></form></dialog>
+<div id="toast" class="toast" role="status"></div>
+<script src="demo-data.js"></script><script src="app.js"></script>
+</body></html>
