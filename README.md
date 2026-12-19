@@ -20,6 +20,8 @@ The development inbox starts with six examples. The counters show actual ticket 
 
 ## Single-reviewer production setup
 
+For the public portfolio demo on Vercel, use the deployment instructions below. This server setup is for a persistent host running the real AI workflow.
+
 Set `NODE_ENV=production` and `INBOX_PASSWORD` (at least 16 characters) in a private `.env` and start with `npm start`. Sign in as `reviewer`. The first production start creates an empty SQLite inbox at `var/inbox.sqlite`; development uses `var/demo.sqlite`. Keep this directory on a persistent local disk, and use SQLite's backup command or stop the server before copying the database and its journal files. Set `TICKET_DB` to override the database path.
 
 The server binds to loopback. For remote access, put an HTTPS reverse proxy in front of it, set `INBOX_HOSTNAME` to the external hostname, and preserve the request Host header. These credentials grant full reviewer access. Multiple reviewer accounts, email delivery and per-user audit trails are outside this local workflow.
@@ -42,6 +44,14 @@ Changes to the knowledge base, retrieval function, prompt, or schema can be incl
 ## Open the HTML directly
 
 Double-click `public/index.html` for a browser-only demo with sample data and keyword rules. Real Ollama inference and n8n orchestration require the Node server. Demo edits are saved in this browser’s local storage for this file.
+
+## Deploy the portfolio demo to Vercel
+
+Import this GitHub repository and use **Other** as the application preset, root `./`, build command `npm run build`, and output directory `dist`. Leave install as `npm install`. These settings are also committed in `vercel.json`. No environment variables or API keys are required. Remove any manual Node preset override from the import form.
+
+The build publishes only browser assets. The hosted demo includes sample conversations, rule-based drafting, editing, mailbox transitions, sources, search and browser-local persistence. A visible banner identifies demo mode; **Reset demo** restores the samples. Visitors have separate inboxes in their own browsers. Clearing browser storage removes their changes. Do not enter real customer data.
+
+This is a portfolio demonstration, not a shared production inbox. It does not call Ollama or n8n, send email, or run the SQLite server. `npm start` continues to run the real local AI workflow. To preview the hosted build locally, run `npm run build` and serve `dist/` with any static web server.
 
 ## Local checks
 

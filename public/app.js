@@ -1,7 +1,7 @@
 'use strict';
 
 const element = id => document.getElementById(id);
-const demo = location.protocol === 'file:';
+const demo = location.protocol === 'file:' || document.querySelector('meta[name="relay-mode"]')?.content === 'demo';
 const storageKey = 'relay.inbox.v1';
 const pageSize = 5;
 const ranks = ['Urgent', 'High', 'Normal', 'Low'];
@@ -47,7 +47,7 @@ async function api(path, method = 'GET', value) {
 function seedDemo() {
   return window.DEMO_TICKETS.map(t => {
     const minutes = parseInt(t.received) * (t.received.includes('hr') ? 60 : 1);
-    return {...t, version:1, createdAt:new Date(Date.now() - minutes * 60000).toISOString()};
+    return {...t, mode:'local-demo', version:1, createdAt:new Date(Date.now() - minutes * 60000).toISOString()};
   });
 }
 
@@ -273,6 +273,17 @@ for (const [view,title] of Object.entries(mailboxNames)) {
   button.onclick = () => { resetView(view); render(); };
   element('mailboxes').append(button);
 }
+element('demo-banner').hidden = !demo;
+element('reset-demo').onclick = async () => {
+  if (!confirm('Reset sample conversations and discard your demo changes?')) return;
+  try {
+    localStorage.removeItem(storageKey);
+    edits.clear();
+    resetView('inbox');
+    await start();
+    notice('Demo reset.');
+  } catch (err) { notice(err.message); }
+};
 element('dashboard-date').textContent = new Date().toLocaleDateString(undefined,{dateStyle:'full'});
 element('search').oninput = element('sort').onchange = element('priority').onchange = () => { page = 1; render(); };
 element('previous').onclick = () => { page--; render(); };

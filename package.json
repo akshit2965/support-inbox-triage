@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "description": "Human-reviewed AI support inbox triage powered by n8n",
-  "scripts": { "start": "node server.mjs", "check:ollama": "node scripts/check-ollama.mjs", "workflow:build": "node n8n/build-workflow.mjs" },
+  "scripts": { "start": "node server.mjs", "build": "node scripts/build-demo.mjs", "check:ollama": "node scripts/check-ollama.mjs", "workflow:build": "node n8n/build-workflow.mjs" },
   "engines": { "node": ">=22.13.0" }
 }
